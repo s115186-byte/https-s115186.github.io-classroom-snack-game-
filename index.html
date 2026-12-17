@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>上課偷吃｜教室模擬</title>
+<style>
+  :root { color-scheme: dark; --glass: rgba(18,25,31,.48); --line: rgba(255,255,255,.28); }
+  * { box-sizing: border-box; }
+  html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#111; font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif; }
+  #game { position:fixed; inset:0; }
+  canvas { display:block; width:100%; height:100%; touch-action:none; }
+  #topbar { position:absolute; top:14px; left:14px; right:14px; display:flex; justify-content:space-between; align-items:flex-start; pointer-events:none; }
+  .glass { background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); box-shadow:0 6px 24px #0003; }
+  #status { border-radius:14px; padding:9px 13px; font-size:13px; color:#fff; }
+  #status strong { color:#ffe2a8; font-weight:650; }
+  #subtitle { position:absolute; left:50%; bottom:116px; transform:translateX(-50%); width:min( min(720px, calc(100% - 34px)), 720px); padding:13px 18px; border-radius:14px; text-align:center; font-size:clamp(14px,2.4vw,18px); line-height:1.55; color:white; min-height:52px; }
+  #subtitle small { display:block; color:#f2d9a9; font-size:11px; letter-spacing:.12em; margin-bottom:3px; }
+  #hint { position:absolute; left:16px; bottom:18px; color:#fff9; font-size:11px; line-height:1.5; text-shadow:0 1px 5px #000; }
+  #controls { position:absolute; right:16px; bottom:18px; display:grid; grid-template-columns:repeat(2,54px); gap:10px; }
+  .control { width:54px; height:54px; border-radius:50%; color:white; border:1px solid rgba(255,255,255,.35); background:rgba(20,27,34,.38); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); font-size:20px; display:grid; place-items:center; cursor:pointer; touch-action:manipulation; }
+  .control:active { background:rgba(255,255,255,.3); transform:scale(.96); }
+  #eat { grid-column:2; background:rgba(191,132,66,.58); font-size:14px; font-weight:700; }
+  #look { grid-column:1; font-size:17px; }
+  #foodCount { position:absolute; right:88px; bottom:32px; padding:8px 11px; border-radius:12px; font-size:12px; color:#fff; }
+  #start { position:absolute; inset:0; display:grid; place-items:center; background:linear-gradient(#0d131a99,#0d131acc); color:white; padding:24px; }
+  #start .panel { width:min(420px,100%); padding:26px; border-radius:22px; text-align:center; }
+  #start h1 { font-size:26px; margin:0 0 8px; }
+  #start p { color:#d6dce2; font-size:14px; line-height:1.7; }
+  #start button { margin-top:10px; border:0; border-radius:999px; padding:13px 30px; background:#f0c58d; color:#30251a; font-weight:800; font-size:15px; cursor:pointer; }
+  #crosshair { position:absolute; left:50%; top:50%; width:4px; height:4px; border-radius:50%; background:#fff8; box-shadow:0 0 5px #000; pointer-events:none; }
+  @media (max-width:600px) { #subtitle { bottom:108px; } #controls { right:12px; bottom:12px; grid-template-columns:repeat(2,50px); gap:8px; } .control { width:50px;height:50px; } #foodCount { right:76px; bottom:25px; } #hint { bottom:12px; max-width:42%; } }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="topbar"><div id="status" class="glass">課堂狀態　<strong>上課中</strong></div><div id="status" class="glass">食物　<strong id="bitesTop">6 口</strong></div></div>
+<div id="crosshair"></div>
+<div id="subtitle" class="glass"><small>數學課・老師</small><span id="caption">老師正在整理課本……</span></div>
+<div id="hint">拖曳畫面：轉動視角<br>WASD／方向鍵：移動（電腦）</div>
+<div id="foodCount" class="glass">剩餘 6 口</div>
+<div id="controls">
+  <button class="control" id="look" aria-label="重置視角">◎</button>
+  <button class="control" id="eat" aria-label="吃一口">吃</button>
+  <button class="control" id="up" aria-label="向前">↑</button>
+  <button class="control" id="down" aria-label="向後">↓</button>
+</div>
+<div id="start">
+ <div class="panel glass">
+  <h1>上課偷吃</h1>
+  <p>第一人稱教室模擬<br>拖曳畫面環視教室，按「吃」享用手上的三明治。<br>老師會依照講課進度自然切換動作。</p>
+  <button id="startBtn">進入教室</button>
+ </div>
+</div>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const mount = document.getElementById('game');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xb9b3a8);
+scene.fog = new THREE.Fog(0xb9b3a8, 15, 34);
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, .1, 100);
+camera.position.set(0, 1.65, 7.4);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+mount.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xe8f1ff,0x79624a,2.0));
+const sun = new THREE.DirectionalLight(0xffe4bd,2.5);
+sun.position.set(-5,9,7); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xd7e5ff,.8); fill.position.set(5,5,-6); scene.add(fill);
+
+const mat=(color,roughness=.85)=>new THREE.MeshStandardMaterial({color,roughness});
+const wood=mat(0xb98752), woodLight=mat(0xd3ad78), wall=mat(0xd7d0c3), floorMat=mat(0xb68a58), green=mat(0x176447), dark=mat(0x27313a), skin=mat(0xd7ad8b), hair=mat(0x282321), shirt=mat(0xe4e5e2), pants=mat(0x4a5055), metal=mat(0x7d858a,.45);
+function box(parent,w,h,d,material,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
+function cyl(parent,r1,r2,h,material,x,y,z,seg=16){const m=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,seg),material);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;}
+
+// Room shell
+box(scene,18,.25,22,floorMat,0,-.15,0);
+box(scene,18,8,.25,wall,0,3.8,-10.8);
+box(scene,.25,8,22,wall,-9,3.8,0);
+box(scene,.25,8,22,wall,9,3.8,0);
+box(scene,18,.25,22,wall,0,7.8,0);
+// rear windows
+for(let x of [-6.8,-4.4,4.4,6.8]){
+  box(scene,2.0,2.0,.08,mat(0x8eb6c6,.35),x,4.5,-10.62);
+  box(scene,2.12,.10,.14,mat(0xf0eee6),x,3.48,-10.5);
+  box(scene,.10,2.1,.14,mat(0xf0eee6),x,4.5,-10.5);
+}
+// board and front wall details
+box(scene,8.6,2.25,.18,mat(0x684d35),0,4.55,-10.48);
+box(scene,8.35,2.02,.12,green,0,4.58,-10.35);
+box(scene,8.5,.10,.25,woodLight,0,3.42,-10.2);
+box(scene,.09,2.2,.18,woodLight,-4.3,4.55,-10.2); box(scene,.09,2.2,.18,woodLight,4.3,4.55,-10.2);
+// chalk writing
+function textSprite(text,x,y,z,size=0.42,color='#f4f1dd'){
+ const c=document.createElement('canvas'); c.width=1024;c.height=256; const ctx=c.getContext('2d');
+ ctx.fillStyle=color;ctx.font='bold 90px sans-serif';ctx.fillText(text,18,155);
+ const tex=new THREE.CanvasTexture(c);const m=new THREE.Mesh(new THREE.PlaneGeometry(size*4,size),new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}));
+ m.position.set(x,y,z);scene.add(m);
+}
+textSprite('x² − 5x + 6 = 0',-3.1,4.9,-10.25,.34);
+textSprite('(x − 2)(x − 3) = 0',-3.1,4.35,-10.25,.30);
+textSprite('∴ x = 2、3',-3.1,3.85,-10.25,.30);
+
+// teacher character: articulated simple human model
+function person(parent,x,y,z,opts={}){
+ const g=new THREE.Group();g.position.set(x,y,z);parent.add(g);
+ const top=opts.top||shirt, bottom=opts.bottom||pants, face=opts.face||skin;
+ const torso= new THREE.Mesh(new THREE.CapsuleGeometry(.28,.55,5,10),top);torso.position.y=1.12;torso.castShadow=true;g.add(torso);
+ const neck=cyl(g,.09,.10,.16,face,0,1.52,0);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.22,18,14),face);head.position.set(0,1.78,0);head.castShadow=true;g.add(head);
+ const hairCap=new THREE.Mesh(new THREE.SphereGeometry(.225,16,10,0,Math.PI*2,0,Math.PI*.55),hair);hairCap.position.set(0,1.83,0);g.add(hairCap);
+ const armL=new THREE.Group();armL.position.set(-.31,1.34,0);g.add(armL);
+ const armR=new THREE.Group();armR.position.set(.31,1.34,0);g.add(armR);
+ for(const a of [armL,armR]){const upper=cyl(a,.085,.10,.42,top,0,-.20,0);upper.rotation.x=-.12;const hand=new THREE.Mesh(new THREE.SphereGeometry(.085,12,10),face);hand.position.set(0,-.46,.02);a.add(hand);}
+ const legL=new THREE.Group();legL.position.set(-.13,.78,0);g.add(legL);
+ const legR=new THREE.Group();legR.position.set(.13,.78,0);g.add(legR);
+ for(const l of [legL,legR]){cyl(l,.10,.12,.65,bottom,0,-.31,0);box(l,.18,.12,.32,dark,0,-.66,.08);}
+ return {group:g,head,armL,armR,legL,legR,torso};
+}
+const teacher=person(scene,0,0,-8.9,{top:mat(0xd8dadd),bottom:mat(0x555b60)});
+teacher.group.rotation.y=0;
+teacher.head.material=skin;
+
+// Teacher's lectern
+box(scene,1.5,1.05,.75,wood,0,.55,-7.65);
+box(scene,1.58,.10,.82,woodLight,0,1.12,-7.65);
+const textbook=box(scene,.58,.07,.42,mat(0x8b5542),.05,1.22,-7.65);
+const bookPages=box(scene,.54,.025,.39,mat(0xf0e6d2),.05,1.265,-7.65);
+
+// desks and seated classmates
+const students=[];
+function desk(x,z){
+ const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
+ box(g,1.55,.12,.9,woodLight,0,.92,0);
+ for(let dx of [-.65,.65])for(let dz of [-.34,.34])box(g,.07,.9,.07,metal,dx,.45,dz);
+ box(g,1.15,.12,.42,wood,0,.48,.85);
+ for(let dx of [-.48,.48])box(g,.06,.45,.06,metal,dx,.23,1.0);
+}
+const studentLooks=[
+ [mat(0x344e70),mat(0x30343a)],[mat(0x596d5a),mat(0x34383e)],[mat(0x66515b),mat(0x35343a)],
+ [mat(0x394f68),mat(0x30343a)],[mat(0x79634c),mat(0x383b40)],[mat(0x435b68),mat(0x30343a)]
+];
+let idx=0;
+for(let z of [-5.8,-3.1,-.4,2.3]) for(let x of [-5.1,-2.55,2.55,5.1]){
+ desk(x,z);
+ if(idx<students.length+12){
+   const look=studentLooks[idx%studentLooks.length];
+   const s=person(scene,x,z*0+0,z+.25,{top:look[0],bottom:look[1]});
+   s.group.scale.set(.82,.82,.82); s.group.position.y=.0; s.group.rotation.y=Math.PI;
+   // seated height
+   s.group.position.y=-.16;
+   students.push({ ...s, phase:Math.random()*6.28, x,z });
+   idx++;
+ }
+}
+// Teacher has chalk in hand and board eraser
+const chalk=box(teacher.group,.045,.045,.22,mat(0xf2f0df),.34,1.0,.05);
+
+// First-person hands and sandwich attached to camera
+const handRig=new THREE.Group(); camera.add(handRig); scene.add(camera);
+handRig.position.set(.42,-.38,-.82);
+const sleeve= new THREE.Mesh(new THREE.CylinderGeometry(.13,.17,.42,16),mat(0x28384a));sleeve.rotation.z=-.28;sleeve.position.set(-.08,-.18,0);handRig.add(sleeve);
+const palm=new THREE.Mesh(new THREE.SphereGeometry(.14,16,12),skin);palm.scale.set(1,.7,1.25);palm.position.set(-.04,.02,-.03);handRig.add(palm);
+const food=new THREE.Group();food.position.set(.02,.17,-.25);food.rotation.set(-.15,.05,-.18);handRig.add(food);
+const breadMat=mat(0xe9bd78), crust=mat(0xb8793d), lettuce=mat(0x5e9c48), tomato=mat(0xc94b3b), filling=mat(0x8a4d32);
+function sandwichLayer(w,h,d,m,y){const a=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);a.position.y=y;a.rotation.z=.06;a.castShadow=true;food.add(a);return a;}
+sandwichLayer(.56,.13,.38,crust,0);
+sandwichLayer(.54,.08,.36,breadMat,.075);
+const veg=sandwichLayer(.53,.055,.36,lettuce,.14);
+sandwichLayer(.49,.055,.32,filling,.19);
+sandwichLayer(.50,.055,.33,tomato,.235);
+sandwichLayer(.54,.08,.36,breadMat,.30);
+const foodParts=[...food.children];
+let bites=6, eating=false, eatStart=0;
+function updateFood(){
+ const ratio=bites/6; food.scale.set(Math.max(.01,ratio),Math.max(.01,ratio),Math.max(.01,ratio));
+ document.getElementById('bitesTop').textContent=bites+' 口';
+ document.getElementById('foodCount').textContent=bites>0?'剩餘 '+bites+' 口':'已經吃完了';
+ if(bites===0) food.visible=false;
+}
+
+// Lecture cues: the subtitle and teacher's action belong to the same teaching beat.
+const lecture=[
+ {t:'同學先看黑板，今天我們要練習一元二次方程式。',action:'face',dur:5},
+ {t:'先不要急著計算，請把題目抄下來。',action:'book',dur:4},
+ {t:'好，第一步先找出兩個數，相乘是六、相加是負五。',action:'board',dur:6},
+ {t:'所以這裡可以拆成 x 減二，乘上 x 減三。',action:'write',dur:6},
+ {t:'大家看一下這個括號，符號有沒有跟著改變？',action:'face',dur:5},
+ {t:'如果不確定，可以把它乘回去驗算一次。',action:'board',dur:5},
+ {t:'我們來看下一題，先翻到課本第三十八頁。',action:'book',dur:5},
+ {t:'這題先請大家自己想一下，等一下我會請人回答。',action:'face',dur:6},
+ {t:'好，答案先寫在旁邊，等我確認完再一起對。',action:'write',dur:5}
+];
+let cueIndex=0, cueElapsed=0;
+const caption=document.getElementById('caption');
+function setCue(i){cueIndex=i%lecture.length;cueElapsed=0;caption.textContent=lecture[cueIndex].t;}
+setCue(0);
+function teacherPose(action, time){
+ const target=action==='face'?0:action==='book'?-.72:Math.PI;
+ teacher.group.rotation.y=THREE.MathUtils.damp(teacher.group.rotation.y,target,2.6,time);
+ const writing=action==='write'||action==='board';
+ textbook.rotation.z=THREE.MathUtils.damp(textbook.rotation.z,action==='book'?.10:0,2.5,time);
+ teacher.armR.rotation.x=THREE.MathUtils.damp(teacher.armR.rotation.x,writing?-1.7:-.12,3,time);
+ teacher.armR.rotation.z=THREE.MathUtils.damp(teacher.armR.rotation.z,writing?-.55:0,3,time);
+ teacher.armL.rotation.x=THREE.MathUtils.damp(teacher.armL.rotation.x,action==='book'?-1.0:-.1,2,time);
+}
+
+// Controls
+let yaw=0,pitch=0,dragging=false,lastX=0,lastY=0;
+renderer.domElement.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX;lastY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId);});
+renderer.domElement.addEventListener('pointerup',()=>dragging=false);
+renderer.domElement.addEventListener('pointercancel',()=>dragging=false);
+renderer.domElement.addEventListener('pointermove',e=>{
+ if(!dragging)return;
+ const dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;
+ yaw-=dx*.004;pitch-=dy*.003;pitch=THREE.MathUtils.clamp(pitch,-.65,.55);
+});
+document.getElementById('look').onclick=()=>{yaw=0;pitch=0;};
+const keys={};addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function move(dir){camera.position.x+=Math.sin(yaw)*dir*.45;camera.position.z-=Math.cos(yaw)*dir*.45;camera.position.x=THREE.MathUtils.clamp(camera.position.x,-7.5,7.5);camera.position.z=THREE.MathUtils.clamp(camera.position.z,-9,8.5);}
+document.getElementById('up').onclick=()=>move(1);document.getElementById('down').onclick=()=>move(-1);
+document.getElementById('eat').onclick=()=>{
+ if(bites<=0||eating)return;
+ eating=true;eatStart=performance.now();
+};
+let handBob=0;
+const clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.05), t=clock.elapsedTime;
+ cueElapsed+=dt;
+ if(cueElapsed>lecture[cueIndex].dur)setCue(cueIndex+1);
+ teacherPose(lecture[cueIndex].action,dt);
+ // natural, low-amplitude student idle motions
+ students.forEach((s,i)=>{
+   const p=t*1.1+s.phase;
+   s.head.rotation.x=Math.sin(p*.7)*.035;
+   s.head.rotation.y=Math.sin(p*.43)*.06;
+   s.torso.rotation.z=Math.sin(p*.55)*.012;
+   s.armL.rotation.x=-.12+Math.sin(p*.8)*.035;
+   s.armR.rotation.x=-.12+Math.cos(p*.7)*.03;
+ });
+ // keyboard movement
+ const forward=(keys['w']||keys['arrowup']?1:0)-(keys['s']||keys['arrowdown']?1:0);
+ const side=(keys['d']||keys['arrowright']?1:0)-(keys['a']||keys['arrowleft']?1:0);
+ camera.position.x+= (Math.sin(yaw)*forward+Math.cos(yaw)*side)*dt*2.2;
+ camera.position.z+= (-Math.cos(yaw)*forward+Math.sin(yaw)*side)*dt*2.2;
+ camera.position.x=THREE.MathUtils.clamp(camera.position.x,-7.5,7.5);
+ camera.position.z=THREE.MathUtils.clamp(camera.position.z,-9,8.5);
+ camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
+ handBob=Math.sin(t*2.1)*.008;
+ handRig.position.y=-.38+handBob;
+ if(eating){
+   const p=(performance.now()-eatStart)/420;
+   food.rotation.x=-.15-Math.sin(Math.min(p,1)*Math.PI)*.7;
+   handRig.position.y=-.38-Math.sin(Math.min(p,1)*Math.PI)*.13;
+   if(p>=1){eating=false;bites--;updateFood();food.rotation.x=-.15;handRig.position.y=-.38;}
+ }
+ renderer.render(scene,camera);
+}
+updateFood();animate();
+document.getElementById('startBtn').onclick=()=>{document.getElementById('start').style.display='none';};
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script>
+</body>
+</html>
